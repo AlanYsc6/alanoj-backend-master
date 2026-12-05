@@ -15,9 +15,9 @@
 
 ### 数据存储
 
-- MySQL 数据库
-- Redis 内存数据库
-- 腾讯云 COS 对象存储
+- MySQL 数据库（当前启用）
+- 腾讯云 COS 对象存储（文件上传，需自行配置密钥）
+- Redis 内存数据库（分布式 Session，默认关闭，按需开启）
 
 ### 工具类
 
@@ -27,7 +27,7 @@
 
 ### 业务特性
 
-- Spring Session Redis 分布式登录
+- Spring Session Redis 分布式登录（可选，默认关闭）
 - 全局请求响应拦截器（记录日志）
 - 全局异常处理器
 - 自定义错误码
@@ -57,15 +57,15 @@
 
 ### MySQL 数据库
 
-1）修改 `application.yml` 的数据库配置为你自己的：
+1）修改 `application.yml` 的数据库配置为你自己的（当前已指向 `alan` 库）：
 
 ```yml
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/my_db
-    username: root
-    password: 123456
+    url: jdbc:mysql://<你的数据库地址>:3306/alan
+    username: <你的账号>
+    password: <你的密码>
 ```
 
 2）执行 `sql/create_table.sql` 中的数据库语句，自动创建库表

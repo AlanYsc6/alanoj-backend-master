@@ -10,9 +10,8 @@ import org.apache.commons.lang3.ObjectUtils;
  */
 public enum QuestionSubmitLanguageEnum {
 
-    JAVA("java", "java"),
-    CPLUSPLUS("cpp", "cpp"),
-    GOLANG("go", "go");
+    JAVA("Java", "java"),
+    C("C", "c");
 
     private final String text;
 

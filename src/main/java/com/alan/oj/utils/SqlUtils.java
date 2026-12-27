@@ -18,6 +18,6 @@ public class SqlUtils {
         if (StringUtils.isBlank(sortField)) {
             return false;
         }
-        return !StringUtils.containsAny(sortField, "=", "(", ")", " ");
+        return sortField.matches("id|createTime|updateTime|title|submitNum|acceptedNum|userId|questionId|status|language|userName");
     }
 }

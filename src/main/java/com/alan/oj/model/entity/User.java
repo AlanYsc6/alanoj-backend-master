@@ -1,6 +1,7 @@
 package com.alan.oj.model.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
@@ -31,6 +32,7 @@ public class User implements Serializable {
     /**
      * 用户密码
      */
+    @JsonIgnore
     private String userPassword;
 
     /**

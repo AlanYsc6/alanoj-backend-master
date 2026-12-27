@@ -145,10 +145,10 @@ fabric.properties
 .idea/caches/build_file_checksums.ser
 
 /sql/
-/src/test/
 /src/main/resources/application.yml
 /src/main/resources/application-prod.yml
 /src/main/resources/application-test.yml
+oss.properties
 
 # Local IDE changelists
 .openidea/

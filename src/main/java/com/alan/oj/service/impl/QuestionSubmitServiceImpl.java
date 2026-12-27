@@ -4,6 +4,7 @@ import com.alan.oj.common.ErrorCode;
 import com.alan.oj.constant.CommonConstant;
 import com.alan.oj.exception.BusinessException;
 import com.alan.oj.exception.ThrowUtils;
+import com.alan.oj.judge.SubmissionCreated;
 import com.alan.oj.mapper.QuestionSubmitMapper;
 import com.alan.oj.model.dto.questionsubmit.QuestionSubmitAddRequest;
 import com.alan.oj.model.dto.questionsubmit.QuestionSubmitQueryRequest;
@@ -22,6 +23,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +33,9 @@ import java.util.stream.Collectors;
 import javax.annotation.Resource;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 /**
@@ -47,12 +51,10 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
     @Resource
     private UserService userService;
 
-    /**
-     * 题目提交
-     *
-     * <p>注意：判题服务（代码沙箱）尚未接入，提交记录会停留在「等待中」状态，
-     * 后续接入判题服务后在此处异步触发判题并回写 judgeInfo / status / acceptedNum。</p>
-     */
+    @Resource
+    private ApplicationEventPublisher events;
+
+    @Transactional
     @Override
     public long doQuestionSubmit(QuestionSubmitAddRequest questionSubmitAddRequest, User loginUser) {
         // 校验编程语言是否合法
@@ -66,6 +68,13 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
         // 判断题目是否存在
         Question question = questionService.getById(questionId);
         ThrowUtils.throwIf(question == null, ErrorCode.NOT_FOUND_ERROR, "题目不存在");
+        questionService.validQuestion(question, true);
+        ThrowUtils.throwIf(questionSubmitAddRequest.getCode().getBytes(StandardCharsets.UTF_8).length > 65535,
+                ErrorCode.PARAMS_ERROR, "源码超过 65535 字节");
+        // 先锁题目行，与删除顺序一致；插入失败一并回滚。
+        boolean updated = questionService.update(new UpdateWrapper<Question>()
+                .eq("id", questionId).setSql("submitNum = submitNum + 1"));
+        ThrowUtils.throwIf(!updated, ErrorCode.NOT_FOUND_ERROR);
         // 保存提交记录，初始状态为待判题
         QuestionSubmit questionSubmit = new QuestionSubmit();
         questionSubmit.setUserId(loginUser.getId());
@@ -78,11 +87,7 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
         if (!save) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "数据插入失败");
         }
-        // 题目提交数 +1
-        questionService.update(new UpdateWrapper<Question>()
-                .eq("id", questionId)
-                .setSql("submitNum = submitNum + 1"));
-        // todo 接入判题服务后，异步执行判题：judgeService.doJudge(questionSubmit.getId());
+        events.publishEvent(new SubmissionCreated(questionSubmit.getId()));
         return questionSubmit.getId();
     }
 
@@ -109,6 +114,7 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
         queryWrapper.eq(QuestionSubmitStatusEnum.getEnumByValue(status) != null, "status", status);
         queryWrapper.orderBy(SqlUtils.validSortField(sortField),
                 CommonConstant.SORT_ORDER_ASC.equals(sortOrder), sortField);
+        queryWrapper.orderByDesc(!"id".equals(sortField), "id");
         return queryWrapper;
     }
 
@@ -160,6 +166,9 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
         }
         if (!questionSubmit.getUserId().equals(loginUser.getId()) && !userService.isAdmin(loginUser)) {
             questionSubmitVO.setCode(null);
+            if (questionSubmitVO.getJudgeInfo() != null) {
+                questionSubmitVO.getJudgeInfo().setDetail(null);
+            }
         }
         return questionSubmitVO;
     }

@@ -1,5 +1,8 @@
 package com.alan.oj.service.impl;
 
+import cn.hutool.json.JSONUtil;
+import com.alan.oj.model.dto.question.JudgeConfig;
+import com.alan.oj.model.dto.question.JudgeCase;
 import com.alan.oj.common.ErrorCode;
 import com.alan.oj.constant.CommonConstant;
 import com.alan.oj.exception.BusinessException;
@@ -51,9 +54,31 @@ public class QuestionServiceImpl extends ServiceImpl<QuestionMapper, Question> i
         String judgeConfig = question.getJudgeConfig();
         // 创建时，参数不能为空
         if (add) {
-            ThrowUtils.throwIf(StringUtils.isAnyBlank(title, content, tags), ErrorCode.PARAMS_ERROR);
+            ThrowUtils.throwIf(StringUtils.isAnyBlank(title, content, tags, judgeCase, judgeConfig), ErrorCode.PARAMS_ERROR);
         }
-        // 有参数则校验
+        if ((title != null && StringUtils.isBlank(title)) || (content != null && StringUtils.isBlank(content))) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "标题与内容不能为空");
+        }
+        if (tags != null) {
+            List<String> values = JSONUtil.toList(tags, String.class);
+            if (tags.length() > 1024 || values.isEmpty() || values.stream().anyMatch(StringUtils::isBlank)) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "请填写有效标签");
+            }
+        }
+        if (judgeCase != null) {
+            List<JudgeCase> cases = JSONUtil.toList(judgeCase, JudgeCase.class);
+            if (cases.isEmpty() || cases.size() > 20 || cases.stream()
+                    .anyMatch(c -> c == null || c.getInput() == null || c.getOutput() == null)) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "需要 1 至 20 组输入和输出，允许空字符串");
+            }
+        }
+        if (judgeConfig != null) {
+            JudgeConfig config = JSONUtil.toBean(judgeConfig, JudgeConfig.class);
+            if (config.getTimeLimit() == null || config.getTimeLimit() < 1 || config.getTimeLimit() > 5000
+                    || config.getMemoryLimit() == null || config.getMemoryLimit() < 1 || config.getMemoryLimit() > 262144) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "时间应在 1–5000 ms，内存应在 1–262144 KB");
+            }
+        }
         if (StringUtils.isNotBlank(title) && title.length() > 80) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "标题过长");
         }
@@ -84,7 +109,6 @@ public class QuestionServiceImpl extends ServiceImpl<QuestionMapper, Question> i
         String title = questionQueryRequest.getTitle();
         String content = questionQueryRequest.getContent();
         List<String> tags = questionQueryRequest.getTags();
-        String answer = questionQueryRequest.getAnswer();
         Long userId = questionQueryRequest.getUserId();
         String sortField = questionQueryRequest.getSortField();
         String sortOrder = questionQueryRequest.getSortOrder();
@@ -92,7 +116,6 @@ public class QuestionServiceImpl extends ServiceImpl<QuestionMapper, Question> i
         // 拼接查询条件
         queryWrapper.like(StringUtils.isNotBlank(title), "title", title);
         queryWrapper.like(StringUtils.isNotBlank(content), "content", content);
-        queryWrapper.like(StringUtils.isNotBlank(answer), "answer", answer);
         if (!CollectionUtils.isEmpty(tags)) {
             for (String tag : tags) {
                 queryWrapper.like("tags", "\"" + tag + "\"");

@@ -3,7 +3,7 @@ package com.alan.oj.model.dto.questionsubmit;
 import lombok.Data;
 
 /**
- * 判题信息（判题服务暂未接入，该对象用于存储 / 展示判题结果）
+ * 判题信息
  */
 @Data
 public class JudgeInfo {
@@ -12,6 +12,9 @@ public class JudgeInfo {
      * 程序执行信息
      */
     private String message;
+
+    /** 仅提交者和管理员可见的编译诊断 */
+    private String detail;
 
     /**
      * 消耗内存（KB）

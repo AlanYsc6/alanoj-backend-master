@@ -1,0 +1,10 @@
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+    <!-- 测试时不打印 SDK 的请求头或签名上下文。 -->
+    <logger name="com.aliyun.oss" level="OFF"/>
+    <logger name="org.apache.http" level="OFF"/>
+    <root level="WARN">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

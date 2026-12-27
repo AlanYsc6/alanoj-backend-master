@@ -19,6 +19,7 @@ import com.alan.oj.model.entity.User;
 import com.alan.oj.model.vo.LoginUserVO;
 import com.alan.oj.model.vo.UserVO;
 import com.alan.oj.service.UserService;
+import com.alan.oj.service.ImageStorage;
 
 import java.util.List;
 import javax.annotation.Resource;
@@ -48,6 +49,9 @@ public class UserController {
     @Resource
     private UserService userService;
 
+    @Resource
+    private ImageStorage images;
+
     // region 登录相关
 
     /**
@@ -65,7 +69,7 @@ public class UserController {
         String userPassword = userRegisterRequest.getUserPassword();
         String checkPassword = userRegisterRequest.getCheckPassword();
         if (StringUtils.isAnyBlank(userAccount, userPassword, checkPassword)) {
-            return null;
+            throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         long result = userService.userRegister(userAccount, userPassword, checkPassword);
         return ResultUtils.success(result);
@@ -277,6 +281,14 @@ public class UserController {
         }
         User loginUser = userService.getLoginUser(request);
         User user = new User();
+        String name = userUpdateMyRequest.getUserName();
+        String profile = userUpdateMyRequest.getUserProfile();
+        String avatar = userUpdateMyRequest.getUserAvatar();
+        ThrowUtils.throwIf(name != null && (StringUtils.isBlank(name) || name.length() > 256),
+                ErrorCode.PARAMS_ERROR, "昵称应为 1 至 256 个字符");
+        ThrowUtils.throwIf(profile != null && profile.length() > 512, ErrorCode.PARAMS_ERROR, "简介最多 512 个字符");
+        ThrowUtils.throwIf(StringUtils.isNotEmpty(avatar) && !avatar.equals(loginUser.getUserAvatar())
+                        && !images.isOwnAvatar(avatar, loginUser.getId()), ErrorCode.PARAMS_ERROR, "请使用本人上传的头像");
         BeanUtils.copyProperties(userUpdateMyRequest, user);
         user.setId(loginUser.getId());
         boolean result = userService.updateById(user);

@@ -17,13 +17,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public BaseResponse<?> businessExceptionHandler(BusinessException e) {
-        log.error("BusinessException", e);
         return ResultUtils.error(e.getCode(), e.getMessage());
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public BaseResponse<?> oversizedUpload() {
+        return ResultUtils.error(ErrorCode.PARAMS_ERROR, "上传文件过大，图片最多 5 MB");
     }
 
     @ExceptionHandler(RuntimeException.class)
     public BaseResponse<?> runtimeExceptionHandler(RuntimeException e) {
-        log.error("RuntimeException", e);
+        log.error("请求异常 {}", e.getClass().getSimpleName());
         return ResultUtils.error(ErrorCode.SYSTEM_ERROR, "系统错误");
     }
 }

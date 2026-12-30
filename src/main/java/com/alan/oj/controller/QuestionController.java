@@ -22,12 +22,14 @@ import com.alan.oj.model.entity.QuestionSubmit;
 import com.alan.oj.model.entity.User;
 import com.alan.oj.model.vo.QuestionSubmitVO;
 import com.alan.oj.model.vo.QuestionVO;
+import com.alan.oj.service.ImageStorage;
 import com.alan.oj.service.QuestionService;
 import com.alan.oj.service.QuestionSubmitService;
 import com.alan.oj.service.UserService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.util.List;
+import java.util.Set;
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -55,6 +57,9 @@ public class QuestionController {
 
     @Resource
     private UserService userService;
+
+    @Resource
+    private ImageStorage images;
 
     // region 增删改查
 
@@ -111,6 +116,10 @@ public class QuestionController {
         boolean result = questionService.removeById(id);
         // 级联逻辑删除该题目的提交记录，避免留下孤儿数据
         questionSubmitService.remove(new QueryWrapper<QuestionSubmit>().eq("questionId", id));
+        if (result && oldQuestion.getUserId() != null) {
+            images.deleteAfterCommit(images.extractQuestionImageKeys(
+                    oldQuestion.getUserId(), oldQuestion.getContent(), oldQuestion.getAnswer()));
+        }
         return ResultUtils.success(result);
     }
 
@@ -140,9 +149,13 @@ public class QuestionController {
         // 参数校验
         questionService.validQuestion(question, false);
         // 判断是否存在
-        ThrowUtils.throwIf(questionService.getById(questionUpdateRequest.getId()) == null,
-                ErrorCode.NOT_FOUND_ERROR);
-        return ResultUtils.success(questionService.updateById(question));
+        Question oldQuestion = questionService.getById(questionUpdateRequest.getId());
+        ThrowUtils.throwIf(oldQuestion == null, ErrorCode.NOT_FOUND_ERROR);
+        boolean result = questionService.updateById(question);
+        if (result) {
+            cleanupRemovedQuestionImages(oldQuestion, question);
+        }
+        return ResultUtils.success(result);
     }
 
     /**
@@ -263,7 +276,26 @@ public class QuestionController {
         if (!oldQuestion.getUserId().equals(loginUser.getId()) && !userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
         }
-        return ResultUtils.success(questionService.updateById(question));
+        boolean result = questionService.updateById(question);
+        if (result) {
+            cleanupRemovedQuestionImages(oldQuestion, question);
+        }
+        return ResultUtils.success(result);
+    }
+
+    private void cleanupRemovedQuestionImages(Question oldQuestion, Question updatedQuestion) {
+        if (oldQuestion == null || oldQuestion.getUserId() == null) {
+            return;
+        }
+        String newContent = updatedQuestion.getContent() != null
+                ? updatedQuestion.getContent() : oldQuestion.getContent();
+        String newAnswer = updatedQuestion.getAnswer() != null
+                ? updatedQuestion.getAnswer() : oldQuestion.getAnswer();
+        Set<String> removed = images.extractQuestionImageKeys(
+                oldQuestion.getUserId(), oldQuestion.getContent(), oldQuestion.getAnswer());
+        removed.removeAll(images.extractQuestionImageKeys(
+                oldQuestion.getUserId(), newContent, newAnswer));
+        images.deleteAfterCommit(removed);
     }
 
     // endregion

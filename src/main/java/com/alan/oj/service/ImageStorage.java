@@ -14,22 +14,33 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StreamUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @Slf4j
 public class ImageStorage {
+    private static final String UUID_IMAGE = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\\.(?:png|jpg)";
+
     private final ObjectProvider<OSS> clients;
     private final String bucket;
     private final String publicBase;
@@ -38,7 +49,12 @@ public class ImageStorage {
                         @Value("${alanoj.oss.endpoint:}") String endpoint) {
         this.clients = clients;
         this.bucket = bucket;
-        this.publicBase = "https://" + bucket + "." + URI.create(endpoint).getHost() + "/";
+        if (StringUtils.isAnyBlank(bucket, endpoint)) {
+            this.publicBase = null;
+        } else {
+            String host = URI.create(endpoint).getHost();
+            this.publicBase = host == null ? null : "https://" + bucket + "." + host + "/";
+        }
     }
 
     public String upload(String biz, long owner, MultipartFile file) {
@@ -62,6 +78,7 @@ public class ImageStorage {
             meta.setObjectAcl(CannedAccessControlList.Private);
         }
         OSS client = client();
+        ThrowUtils.throwIf(!answer && publicBase == null, ErrorCode.OPERATION_ERROR, "未配置图片存储服务");
         try {
             client.putObject(bucket, key, new ByteArrayInputStream(buffer.toByteArray()), meta);
         } catch (RuntimeException e) {
@@ -71,8 +88,89 @@ public class ImageStorage {
     }
 
     public boolean isOwnAvatar(String url, long userId) {
+        if (publicBase == null || url == null) {
+            return false;
+        }
         String prefix = publicBase + "alanoj/avatar/" + userId + "/";
         return url.startsWith(prefix) && validName(url.substring(prefix.length()));
+    }
+
+    public String extractAvatarKey(String url, long userId) {
+        return isOwnAvatar(url, userId) ? url.substring(publicBase.length()) : null;
+    }
+
+    public Set<String> extractQuestionImageKeys(long owner, String... texts) {
+        Set<String> keys = new LinkedHashSet<>();
+        if (owner < 1 || texts == null) {
+            return keys;
+        }
+        Pattern questionPattern = publicBase == null ? null
+                : Pattern.compile(Pattern.quote(publicBase + "alanoj/question/" + owner + "/")
+                        + "(" + UUID_IMAGE + ")(?![A-Za-z0-9_.-])");
+        Pattern answerPattern = Pattern.compile(Pattern.quote("/api/file/answer/" + owner + "/")
+                + "(" + UUID_IMAGE + ")(?![A-Za-z0-9_.-])");
+        for (String text : texts) {
+            if (StringUtils.isBlank(text)) {
+                continue;
+            }
+            if (questionPattern != null) {
+                Matcher matcher = questionPattern.matcher(text);
+                while (matcher.find()) {
+                    keys.add("alanoj/question/" + owner + "/" + matcher.group(1));
+                }
+            }
+            Matcher matcher = answerPattern.matcher(text);
+            while (matcher.find()) {
+                keys.add("alanoj/answer/" + owner + "/" + matcher.group(1));
+            }
+        }
+        return keys;
+    }
+
+    public void deleteAfterCommit(String key) {
+        if (StringUtils.isNotBlank(key)) {
+            deleteAfterCommit(Collections.singleton(key));
+        }
+    }
+
+    public void deleteAfterCommit(Collection<String> keys) {
+        if (keys == null || keys.isEmpty()) {
+            return;
+        }
+        Set<String> targets = new LinkedHashSet<>();
+        for (String key : keys) {
+            if (StringUtils.isNotBlank(key) && key.startsWith("alanoj/")) {
+                targets.add(key);
+            }
+        }
+        if (targets.isEmpty() || clients.getIfAvailable() == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    deleteKeysQuietly(targets);
+                }
+            });
+        } else {
+            deleteKeysQuietly(targets);
+        }
+    }
+
+    private void deleteKeysQuietly(Collection<String> keys) {
+        OSS client = clients.getIfAvailable();
+        if (client == null) {
+            return;
+        }
+        for (String key : keys) {
+            try {
+                client.deleteObject(bucket, key);
+            } catch (RuntimeException e) {
+                log.warn("清理 OSS 图片失败 key={} err={}", key, e instanceof OSSException
+                        ? ((OSSException) e).getErrorCode() : e.getClass().getSimpleName());
+            }
+        }
     }
 
     public byte[] readAnswer(long owner, String name) {

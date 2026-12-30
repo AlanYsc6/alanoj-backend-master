@@ -289,10 +289,17 @@ public class UserController {
         ThrowUtils.throwIf(profile != null && profile.length() > 512, ErrorCode.PARAMS_ERROR, "简介最多 512 个字符");
         ThrowUtils.throwIf(StringUtils.isNotEmpty(avatar) && !avatar.equals(loginUser.getUserAvatar())
                         && !images.isOwnAvatar(avatar, loginUser.getId()), ErrorCode.PARAMS_ERROR, "请使用本人上传的头像");
+        String oldAvatar = loginUser.getUserAvatar();
         BeanUtils.copyProperties(userUpdateMyRequest, user);
         user.setId(loginUser.getId());
         boolean result = userService.updateById(user);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
+        if (avatar != null && StringUtils.isNotEmpty(oldAvatar) && !oldAvatar.equals(avatar)) {
+            String oldKey = images.extractAvatarKey(oldAvatar, loginUser.getId());
+            if (oldKey != null) {
+                images.deleteAfterCommit(oldKey);
+            }
+        }
         return ResultUtils.success(true);
     }
 }
